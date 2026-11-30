@@ -2,11 +2,12 @@ package mobile
 
 import (
 	"io"
+	"os"
+	"sync"
 
 	fyne "github.com/alexballas/refyne/v2"
 	"github.com/alexballas/refyne/v2/internal/driver/mobile/app"
 	"github.com/alexballas/refyne/v2/storage"
-	"github.com/alexballas/refyne/v2/storage/repository"
 )
 
 type fileOpen struct {
@@ -30,29 +31,44 @@ func fileReaderForURI(u fyne.URI) (fyne.URIReadCloser, error) {
 }
 
 type fileOpenSeeker struct {
-	io.ReadSeekCloser
-	uri fyne.URI
+	*os.File
+	uri  fyne.URI
+	done func() error
+
+	closeOnce sync.Once
+	closeErr  error
+}
+
+func (f *fileOpenSeeker) Close() error {
+	f.closeOnce.Do(func() {
+		f.closeErr = f.File.Close()
+		if f.done == nil {
+			return
+		}
+		if err := f.done(); f.closeErr == nil {
+			f.closeErr = err
+		}
+	})
+	return f.closeErr
 }
 
 func (f *fileOpenSeeker) URI() fyne.URI {
 	return f.uri
 }
 
-// Unwrap returns the reader backing this URI handle, giving callers access to
-// the platform handle (an *os.File on Android) when one exists.
+// Unwrap returns the *os.File backing this URI handle, giving callers access
+// to the platform file descriptor.
 func (f *fileOpenSeeker) Unwrap() io.ReadSeekCloser {
-	return f.ReadSeekCloser
+	return f.File
 }
 
 func seekableFileReaderForURI(u fyne.URI) (fyne.URIReadSeekCloser, error) {
-	rsc, err := nativeFileOpenSeeker(&fileOpen{uri: u})
+	f, done, err := nativeFileOpenSeekable(u)
 	if err != nil {
 		return nil, err
 	}
-	if rsc == nil {
-		return nil, repository.ErrOperationNotSupported
-	}
-	return &fileOpenSeeker{ReadSeekCloser: rsc, uri: u}, nil
+
+	return &fileOpenSeeker{File: f, uri: u, done: done}, nil
 }
 
 func mobileFilter(filter storage.FileFilter) *app.FileFilter {

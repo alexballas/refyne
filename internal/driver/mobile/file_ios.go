@@ -25,10 +25,11 @@ import (
 	"errors"
 	"io"
 	"os"
-	"syscall"
 	"unsafe"
 
 	fyne "github.com/alexballas/refyne/v2"
+	intRepo "github.com/alexballas/refyne/v2/internal/repository"
+	"github.com/alexballas/refyne/v2/storage"
 	"github.com/alexballas/refyne/v2/storage/repository"
 )
 
@@ -140,31 +141,27 @@ func nativeFileOpen(f *fileOpen) (io.ReadCloser, error) {
 	return fileStruct, nil
 }
 
-func nativeFileOpenSeeker(f *fileOpen) (io.ReadSeekCloser, error) {
-	if f.uri == nil || f.uri.String() == "" {
-		return nil, nil
+func nativeFileOpenSeekable(u fyne.URI) (*os.File, func() error, error) {
+	if u == nil || u.String() == "" {
+		return nil, nil, storage.ErrNotExists
 	}
 
-	cStr := C.CString(f.uri.String())
+	cStr := C.CString(u.String())
 	defer C.free(unsafe.Pointer(cStr))
 
 	url := C.iosParseUrl(cStr)
 	fd := int(C.iosOpenFileDescriptor(url))
 	if fd < 0 {
-		return nil, repository.ErrOperationNotSupported
+		return nil, nil, repository.ErrOperationNotSupported
 	}
 
-	file := os.NewFile(uintptr(fd), f.uri.Name())
-	if file == nil {
-		syscall.Close(fd) // we own the raw fd; close it to avoid a leak
-		return nil, repository.ErrOperationNotSupported
-	}
-	if _, err := file.Seek(0, io.SeekCurrent); err != nil {
-		file.Close()
-		return nil, repository.ErrOperationNotSupported
+	f := os.NewFile(uintptr(fd), u.String())
+	if err := intRepo.CheckSeekable(f); err != nil {
+		_ = f.Close()
+		return nil, nil, err
 	}
 
-	return file, nil
+	return f, nil, nil
 }
 
 func nativeFileSave(f *fileSave, truncate bool) (io.WriteCloser, error) {

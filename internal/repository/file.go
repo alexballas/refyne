@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	fyne "github.com/alexballas/refyne/v2"
 	"github.com/alexballas/refyne/v2/storage"
@@ -86,7 +88,12 @@ func (r *FileRepository) Reader(u fyne.URI) (fyne.URIReadCloser, error) {
 //
 // Since: 2.8
 func (r *FileRepository) ReaderSeeker(u fyne.URI) (fyne.URIReadSeekCloser, error) {
-	return openFile(u, false, false)
+	f, err := OpenSeekable(u.Path())
+	if err != nil {
+		return nil, err
+	}
+
+	return &file{File: f, uri: u}, nil
 }
 
 // CanRead checks if the given URI can be read.
@@ -329,6 +336,80 @@ func fastCopy(dst, src string) error {
 
 		return copyFile(dstPath, path)
 	})
+}
+
+// OpenSeekable opens the file at name for reading, if it is a file that
+// supports seeking (see CheckSeekable). Named pipes, sockets and devices
+// return repository.ErrOperationNotSupported without being opened, as opening
+// a named pipe blocks until it has a writer.
+func OpenSeekable(name string) (*os.File, error) {
+	info, err := os.Stat(name)
+	if err != nil {
+		return nil, err
+	}
+	if err = checkFileType(name, info); err != nil {
+		return nil, err
+	}
+
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if err = CheckSeekable(f); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+
+	return f, nil
+}
+
+// CheckSeekable checks that f is a file that can seek to its end and back to
+// the start, as needed by APIs such as http.ServeContent, leaving it
+// positioned at the start. It returns repository.ErrOperationNotSupported if
+// f is a stream, such as a pipe or socket, or a device.
+func CheckSeekable(f *os.File) error {
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if err = checkFileType(f.Name(), info); err != nil {
+		return err
+	}
+
+	if _, err = f.Seek(0, io.SeekEnd); err != nil {
+		return seekError(err)
+	}
+	if _, err = f.Seek(0, io.SeekStart); err != nil {
+		return seekError(err)
+	}
+
+	return nil
+}
+
+// checkFileType rejects directories, and pipes, sockets and devices, which
+// stream their data. Other files that are not regular are allowed, such as
+// Windows cloud files (for example OneDrive files on demand), which Go reports
+// as fs.ModeIrregular but which seek like any other file.
+func checkFileType(name string, info fs.FileInfo) error {
+	if info.IsDir() {
+		return &fs.PathError{Op: "read", Path: name, Err: syscall.EISDIR}
+	}
+	if info.Mode()&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice|fs.ModeCharDevice) != 0 {
+		return repository.ErrOperationNotSupported
+	}
+
+	return nil
+}
+
+// seekError returns repository.ErrOperationNotSupported for errors that mean
+// the file cannot seek, and any other error, such as a failed network
+// filesystem access, unchanged.
+func seekError(err error) error {
+	if errors.Is(err, syscall.ESPIPE) || errors.Is(err, syscall.EINVAL) {
+		return repository.ErrOperationNotSupported
+	}
+
+	return err
 }
 
 func openFile(uri fyne.URI, write bool, truncate bool) (*file, error) {

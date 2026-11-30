@@ -260,11 +260,21 @@ func Reader(u fyne.URI) (fyne.URIReadCloser, error) {
 //
 // The returned reader supports random access via Seek ([io.SeekStart],
 // [io.SeekCurrent], [io.SeekEnd]) and is suitable for passing directly to
-// [net/http.ServeContent]. Each call returns an independent reader with its own
-// file offset; the reader is not safe for concurrent use, so callers serving
+// [net/http.ServeContent]. Each call opens a new reader; it is not safe for
+// concurrent use, so callers serving
 // overlapping HTTP range requests must open one reader per request rather than
 // sharing a single reader across goroutines. Each reader owns an underlying OS
-// resource (such as a file descriptor) and must be closed.
+// resource (such as a file descriptor) and must be closed. Readers normally
+// have independent offsets, but an Android content provider that hands out
+// duplicates of one cached descriptor can make them share one.
+//
+// The built-in repositories only return files that can seek. Pipes, sockets,
+// devices and providers that stream their data report
+// repository.ErrOperationNotSupported. On desktop, and for file:// URIs on
+// Android, other errors such as a missing file or denied permission are
+// returned as they are. On mobile platforms a resource that cannot be opened
+// as a file descriptor may also report repository.ErrOperationNotSupported,
+// so callers can fall back to Reader.
 //
 // ReaderSeeker is backed by the repository system - this function calls into a
 // scheme-specific implementation from a registered repository that implements
