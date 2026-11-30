@@ -525,6 +525,7 @@ func TestTable_ScrollToBottom(t *testing.T) {
 
 	assert.Equal(t, want, table.offset)
 	assert.Equal(t, want, table.content.Offset)
+	assert.Equal(t, fyne.NewPos(-want.X, -want.Y), table.cells.Position())
 }
 
 func TestTable_ScrollToLeading(t *testing.T) {
@@ -551,6 +552,7 @@ func TestTable_ScrollToLeading(t *testing.T) {
 	want := fyne.Position{X: 0, Y: prev.Y}
 	assert.Equal(t, want, table.offset)
 	assert.Equal(t, want, table.content.Offset)
+	assert.Equal(t, fyne.NewPos(-want.X, -want.Y), table.cells.Position())
 }
 
 func TestTable_ScrollToOffset(t *testing.T) {
@@ -611,6 +613,7 @@ func TestTable_ScrollToTop(t *testing.T) {
 	want := fyne.Position{X: prev.X, Y: 0}
 	assert.Equal(t, want, table.offset)
 	assert.Equal(t, want, table.content.Offset)
+	assert.Equal(t, fyne.NewPos(-want.X, -want.Y), table.cells.Position())
 }
 
 func TestTable_ScrollToTrailing(t *testing.T) {
@@ -640,6 +643,7 @@ func TestTable_ScrollToTrailing(t *testing.T) {
 
 	assert.Equal(t, want, table.offset)
 	assert.Equal(t, want, table.content.Offset)
+	assert.Equal(t, fyne.NewPos(-want.X, -want.Y), table.cells.Position())
 }
 
 func TestTable_Selection(t *testing.T) {
