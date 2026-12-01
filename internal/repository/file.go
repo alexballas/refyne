@@ -66,7 +66,7 @@ func NewFileRepository() *FileRepository {
 //
 // Since: 2.0
 func (r *FileRepository) Exists(u fyne.URI) (bool, error) {
-	p := u.Path()
+	p := repository.LocalPath(u)
 	_, err := os.Stat(p)
 	if err == nil {
 		return true, nil
@@ -88,7 +88,7 @@ func (r *FileRepository) Reader(u fyne.URI) (fyne.URIReadCloser, error) {
 //
 // Since: 2.8
 func (r *FileRepository) ReaderSeeker(u fyne.URI) (fyne.URIReadSeekCloser, error) {
-	f, err := OpenSeekable(u.Path())
+	f, err := OpenSeekable(repository.LocalPath(u))
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (r *FileRepository) ReaderSeeker(u fyne.URI) (fyne.URIReadSeekCloser, error
 //
 // Since: 2.0
 func (r *FileRepository) CanRead(u fyne.URI) (bool, error) {
-	f, err := os.OpenFile(u.Path(), os.O_RDONLY, 0o666)
+	f, err := os.OpenFile(repository.LocalPath(u), os.O_RDONLY, 0o666)
 	if err != nil {
 		if os.IsPermission(err) || os.IsNotExist(err) {
 			return false, nil
@@ -135,7 +135,7 @@ func (r *FileRepository) Appender(u fyne.URI) (fyne.URIWriteCloser, error) {
 //
 // Since: 2.0
 func (r *FileRepository) CanWrite(u fyne.URI) (bool, error) {
-	f, err := os.OpenFile(u.Path(), os.O_WRONLY, 0o666)
+	f, err := os.OpenFile(repository.LocalPath(u), os.O_WRONLY, 0o666)
 	if err != nil {
 		if os.IsPermission(err) {
 			return false, nil
@@ -158,20 +158,30 @@ func (r *FileRepository) CanWrite(u fyne.URI) (bool, error) {
 //
 // Since: 2.0
 func (r *FileRepository) Delete(u fyne.URI) error {
-	return os.Remove(u.Path())
+	return os.Remove(repository.LocalPath(u))
 }
 
 // DeleteAll deletes the given URI and all its children.
 //
 // Since: 2.7
 func (r *FileRepository) DeleteAll(u fyne.URI) error {
-	return os.RemoveAll(u.Path())
+	return os.RemoveAll(repository.LocalPath(u))
 }
 
 // Parent returns the parent URI of the given URI.
 //
 // Since: 2.0
 func (r *FileRepository) Parent(u fyne.URI) (fyne.URI, error) {
+	if share, ok := networkPath(u); ok {
+		// The share is the top of a network path: the server alone cannot
+		// be listed.
+		parts := strings.Split(strings.Trim(path.Clean(share), "/"), "/") // server, share, ...
+		if len(parts) <= 2 {
+			return nil, repository.ErrURIRoot
+		}
+		return storage.NewFileURI("//" + strings.Join(parts[:len(parts)-1], "/") + "/"), nil
+	}
+
 	child := path.Clean(u.Path())
 	if child == "." || // Clean ending up empty returns ".".
 		strings.HasSuffix(child, "/") || // Only root has trailing slash.
@@ -191,22 +201,21 @@ func (r *FileRepository) Parent(u fyne.URI) (fyne.URI, error) {
 //
 // Since: 2.0
 func (r *FileRepository) Child(u fyne.URI, component string) (fyne.URI, error) {
-	return storage.NewFileURI(path.Join(u.Path(), component)), nil
+	return storage.NewFileURI(joinPath(u, component)), nil
 }
 
 // List returns a list of all child URIs of the given URI.
 //
 // Since: 2.0
 func (r *FileRepository) List(u fyne.URI) ([]fyne.URI, error) {
-	p := u.Path()
-	files, err := os.ReadDir(p)
+	files, err := os.ReadDir(repository.LocalPath(u))
 	if err != nil {
 		return nil, err
 	}
 
 	urilist := make([]fyne.URI, len(files))
 	for i, f := range files {
-		urilist[i] = storage.NewFileURI(path.Join(p, f.Name()))
+		urilist[i] = storage.NewFileURI(joinPath(u, f.Name()))
 	}
 
 	return urilist, nil
@@ -214,15 +223,14 @@ func (r *FileRepository) List(u fyne.URI) ([]fyne.URI, error) {
 
 // CreateListable creates a new directory at the given URI.
 func (r *FileRepository) CreateListable(u fyne.URI) error {
-	path := u.Path()
-	return os.Mkdir(path, 0o755)
+	return os.Mkdir(repository.LocalPath(u), 0o755)
 }
 
 // CanList checks if the given URI can be listed.
 //
 // Since: 2.0
 func (r *FileRepository) CanList(u fyne.URI) (bool, error) {
-	p := u.Path()
+	p := repository.LocalPath(u)
 	info, err := os.Stat(p)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -263,7 +271,7 @@ func (r *FileRepository) CanList(u fyne.URI) (bool, error) {
 //
 // Since: 2.0
 func (r *FileRepository) Copy(source, destination fyne.URI) error {
-	err := fastCopy(destination.Path(), source.Path())
+	err := fastCopy(repository.LocalPath(destination), repository.LocalPath(source))
 	if err == nil {
 		return nil
 	}
@@ -275,7 +283,7 @@ func (r *FileRepository) Copy(source, destination fyne.URI) error {
 //
 // Since: 2.0
 func (r *FileRepository) Move(source, destination fyne.URI) error {
-	err := os.Rename(source.Path(), destination.Path())
+	err := os.Rename(repository.LocalPath(source), repository.LocalPath(destination))
 	if err == nil {
 		return nil
 	}
@@ -413,7 +421,7 @@ func seekError(err error) error {
 }
 
 func openFile(uri fyne.URI, write bool, truncate bool) (*file, error) {
-	path := uri.Path()
+	path := repository.LocalPath(uri)
 	var f *os.File
 	var err error
 	if write {
@@ -426,4 +434,22 @@ func openFile(uri fyne.URI, write bool, truncate bool) (*file, error) {
 		f, err = os.Open(path)
 	}
 	return &file{File: f, uri: uri}, err
+}
+
+// networkPath returns a network location's path in slash form with its
+// server, "//server/share/dir", and whether u is one. Windows network paths
+// (\\server\share\dir) become file URIs with the server as the authority,
+// or, for server names that are not host names, a path that starts "//".
+func networkPath(u fyne.URI) (string, bool) {
+	p := filepath.ToSlash(repository.LocalPath(u))
+	return p, strings.HasPrefix(p, "//")
+}
+
+// joinPath is u's path joined with name, keeping a network server: path.Join
+// would collapse the leading "//" of "//server/share".
+func joinPath(u fyne.URI, name string) string {
+	if share, ok := networkPath(u); ok {
+		return "/" + path.Join(share, name)
+	}
+	return path.Join(u.Path(), name)
 }

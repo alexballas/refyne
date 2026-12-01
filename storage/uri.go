@@ -54,6 +54,17 @@ func ParseURI(s string) (fyne.URI, error) {
 	return repository.ParseURI(s)
 }
 
+// LocalPath returns the operating system path of a file URI, or "" for any
+// other scheme. Use it instead of u.Path() to hand a file to the os package or
+// another program: it is the same for local files, but a network path
+// (\\server\share\dir on Windows) is held as file://server/share/dir, whose
+// Path() leaves out the server.
+//
+// Since: 2.8
+func LocalPath(u fyne.URI) string {
+	return repository.LocalPath(u)
+}
+
 // Parent returns a URI referencing the parent resource of the resource
 // referenced by the URI. For example, the Parent() of 'file://foo/bar.baz' is
 // 'file://foo'. The URI which is returned will be listable.
