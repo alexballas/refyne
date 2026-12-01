@@ -61,8 +61,13 @@ type glCanvas struct {
 
 func (c *glCanvas) Capture() image.Image {
 	var img image.Image
-	c.context.(*window).RunWithContext(func() {
-		img = c.Painter().Capture(c)
+	w := c.context.(*window)
+	w.RunWithContext(func() {
+		// Paint a fresh frame into the back buffer and read that: the front
+		// buffer's contents after a swap are undefined on many drivers.
+		updateGLContext(w)
+		c.paint(c.Size())
+		img = c.Painter().CaptureBack(c)
 	})
 	return img
 }

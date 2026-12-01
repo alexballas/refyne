@@ -19,6 +19,9 @@ type Painter interface {
 	Init()
 	// Capture requests that the specified canvas be drawn to an in-memory image
 	Capture(fyne.Canvas) image.Image
+	// CaptureBack reads the frame just painted into the back buffer; the
+	// caller paints the canvas first (see glCanvas.Capture).
+	CaptureBack(fyne.Canvas) image.Image
 	// Clear tells our painter to prepare a fresh paint
 	Clear()
 	// SetTransparentBackground makes Clear use a transparent black background.

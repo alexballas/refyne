@@ -20,6 +20,7 @@ const (
 	compileStatus    = gl.COMPILE_STATUS
 	float            = gl.FLOAT
 	fragmentShader   = gl.FRAGMENT_SHADER
+	back             = gl.BACK
 	front            = gl.FRONT
 	glFalse          = gl.FALSE
 	linkStatus       = gl.LINK_STATUS

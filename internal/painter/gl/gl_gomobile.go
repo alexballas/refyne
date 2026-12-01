@@ -17,6 +17,7 @@ const (
 	compileStatus    = gl.CompileStatus
 	float            = gl.Float
 	fragmentShader   = gl.FragmentShader
+	back             = 0x0405 // GL_BACK; the mobile binding does not name it
 	front            = gl.Front
 	glFalse          = gl.False
 	linkStatus       = gl.LinkStatus
