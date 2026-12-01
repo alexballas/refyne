@@ -37,7 +37,9 @@ func TestFileOpenSeeker_Close(t *testing.T) {
 	doneErr := errors.New("release failed")
 	r := &fileOpenSeeker{File: f, uri: storage.NewFileURI(path), done: func() error {
 		calls++
-		_, err := f.Stat()
+		// Read reports os.ErrClosed on every Go version; Stat does only since
+		// Go 1.21, so the 1.19 and 1.20 CI jobs failed with it.
+		_, err := f.Read(make([]byte, 1))
 		assert.ErrorIs(t, err, os.ErrClosed, "file should be closed before done runs")
 		return doneErr
 	}}
