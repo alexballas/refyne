@@ -46,6 +46,31 @@ func TestPopUpMenu_Resize(t *testing.T) {
 	assert.Equal(t, fyne.NewSize(largeSize.Width, areaSize.Height), m.Size(), "width is larger than canvas; height is limited by canvas (menu scrolls)")
 }
 
+func TestPopUpMenu_DismissedByAClickOutside(t *testing.T) {
+	for name, click := range map[string]func(fyne.CanvasObject){
+		"left":  func(o fyne.CanvasObject) { test.TapAt(o.(fyne.Tappable), fyne.NewPos(190, 190)) },
+		"right": func(o fyne.CanvasObject) { test.TapSecondaryAt(o.(fyne.SecondaryTappable), fyne.NewPos(190, 190)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, w := setupPopUpMenuTest(t)
+			c := w.Canvas()
+			dismissed := 0
+			m.OnDismiss = func() {
+				dismissed++
+				m.Hide()
+			}
+
+			m.ShowAtPosition(fyne.NewPos(10, 10))
+			overlay := c.Overlays().Top()
+			assert.NotNil(t, overlay)
+
+			click(overlay)
+			assert.Equal(t, 1, dismissed)
+			assert.Nil(t, c.Overlays().Top(), "the menu is gone")
+		})
+	}
+}
+
 func TestPopUpMenu_Show(t *testing.T) {
 	m, w := setupPopUpMenuTest(t)
 	c := w.Canvas()
